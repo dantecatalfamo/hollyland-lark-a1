@@ -1,0 +1,3 @@
+# Let logged-in users talk to the Hollyland Lark A1 receiver without root.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3547", ATTRS{idProduct}=="0407", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3547", ATTRS{idProduct}=="0407", TAG+="uaccess"

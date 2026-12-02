@@ -1,0 +1,12 @@
+.DS_Store
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+
+# Hollyland's app and decompiled code: never commit these
+*.apk
+*.apks
+apk/
+decompiled/

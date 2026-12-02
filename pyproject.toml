@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lark-a1"
+version = "0.1.0"
+description = "Control a Hollyland Lark A1 wireless microphone receiver from a computer"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["hidapi"]
+
+[project.scripts]
+lark = "lark:main"
+
+[tool.setuptools]
+py-modules = ["lark"]
