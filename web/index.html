@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lark A1 control</title>
+<style>
+  :root {
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --text: #1d1d1b;
+    --muted: #6b6b66;
+    --border: #e2e2dc;
+    --accent: #2f6fde;
+    --accent-text: #ffffff;
+    --ok: #2e8b57;
+    --warn: #c2410c;
+    --track: #ebebe6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161616;
+      --surface: #202020;
+      --text: #ececea;
+      --muted: #9a9a94;
+      --border: #333331;
+      --accent: #5b8fef;
+      --accent-text: #0e0e0e;
+      --ok: #4fbf80;
+      --warn: #f08a4b;
+      --track: #2c2c2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  .primary {
+    background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px; padding: 8px 16px; font-weight: 600;
+  }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .device-line { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 13px; }
+  .device-line strong { color: var(--text); font-weight: 600; min-width: 72px; }
+  .tx { display: grid; grid-template-columns: 72px 1fr auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .tx:first-of-type { border-top: 0; }
+  .tx-name { font-weight: 600; }
+  .tx-detail { font-size: 13px; color: var(--muted); }
+  .battery { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; margin-top: 4px; max-width: 220px; }
+  .battery > div { height: 100%; background: var(--ok); width: 0; transition: width .3s; }
+  .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .setting:first-of-type { border-top: 0; }
+  .setting-label small { display: block; color: var(--muted); font-size: 12px; }
+  .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .segmented button {
+    background: transparent; color: var(--text); border: 0; border-left: 1px solid var(--border); padding: 6px 12px; min-width: 44px;
+  }
+  .segmented button:first-child { border-left: 0; }
+  .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .mute-button {
+    background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px;
+  }
+  #message { min-height: 20px; font-size: 13px; color: var(--muted); margin: 0 0 16px; }
+  #message.error { color: var(--warn); }
+  .notice { color: var(--muted); font-size: 13px; }
+  .notice code { font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lark A1</h1>
+    <button id="connect" class="primary">Connect</button>
+  </header>
+
+  <p id="message"></p>
+
+  <p id="unsupported" class="notice" hidden>
+    This browser doesn't support WebHID. Use Chrome or Edge on macOS, Windows, Linux or ChromeOS.
+  </p>
+
+  <section>
+    <h2>Devices</h2>
+    <div class="device-line"><strong>Receiver</strong><span id="rx-info">Not connected</span></div>
+    <div id="tx-list"></div>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <div id="settings"></div>
+  </section>
+
+  <p class="notice">
+    Settings are sent straight to the receiver over USB. Linux needs the udev rule from the README
+    (<code>99-hollyland-lark.rules</code>).
+  </p>
+</main>
+
+<script>
+"use strict";
+
+// Protocol: see lark.py for the full notes on what each command does and what's been verified.
+const VID = 0x3547;
+const PID = 0x0407;
+const REPORT_ID = 5;
+const REPORT_BODY_LEN = 63; // report 5 is 64 bytes including the report ID byte
+
+const CMD = {
+  SET_VOICE_MODE: 1,
+  SET_VOICE_LEVEL: 3,
+  SET_REVERB: 5,
+  SET_EQ: 7,
+  GET_VERSION: 13,
+  GET_SN: 18,
+  SET_NOISE: 19,
+  SET_TX_MUTE: 22,
+  GET_HEART: 31,
+  SET_LIGHT: 33,
+  SET_IDENTIFY: 35,
+  SET_SHUTDOWN: 39,
+  GET_MAC_RX: 48,
+  GET_MAC_TX: 49,
+  SET_SIGNAL: 63,
+};
+
+const POLL_MS = 2000;
+
+let device = null;
+let info = null;
+let pollTimer = null;
+let queue = Promise.resolve();
+const txDetails = [null, null]; // cached firmware and MAC per transmitter
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const $ = (id) => document.getElementById(id);
+
+function frame(cmd, payload) {
+  // Body of report 5, without the report ID: 03 AA DD <cmd> <len:2 BE> <payload> EF
+  const body = new Uint8Array(REPORT_BODY_LEN);
+  body.set([0x03, 0xaa, 0xdd, cmd], 0);
+  if (payload.length) {
+    body[4] = payload.length >> 8;
+    body[5] = payload.length & 0xff;
+    body.set(payload, 6);
+  }
+  body[6 + payload.length] = 0xef;
+  return body;
+}
+
+async function rawTransact(cmd, payload) {
+  await device.sendFeatureReport(REPORT_ID, frame(cmd, payload));
+  await sleep(50);
+  const view = await device.receiveFeatureReport(REPORT_ID);
+  let bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  // Some platforms include the report ID byte in the returned data, others don't.
+  if (bytes[0] === REPORT_ID && bytes[1] === 0x03) bytes = bytes.subarray(1);
+  if (bytes[0] !== 0x03 || bytes[1] !== 0xbb || bytes[2] !== 0xdd || bytes[3] !== cmd) {
+    throw new Error(`Unexpected response to command ${cmd}`);
+  }
+  const length = (bytes[4] << 8) | bytes[5];
+  return bytes.slice(6, 6 + length);
+}
+
+// Each command is a SET_REPORT followed by a GET_REPORT, so they must never interleave.
+function transact(cmd, payload = []) {
+  const result = queue.then(() => rawTransact(cmd, payload));
+  queue = result.catch(() => {});
+  return result;
+}
+
+async function setCommand(cmd, payload) {
+  const ack = await transact(cmd, payload);
+  if (!ack.length || ack[0] !== 0) {
+    throw new Error("The receiver rejected that change");
+  }
+}
+
+async function getVersion(deviceIndex) {
+  const data = await transact(CMD.GET_VERSION, [deviceIndex]);
+  return data.length < 2 ? null : Array.from(data.slice(1)).join(".");
+}
+
+async function getSerial() {
+  const data = await transact(CMD.GET_SN, [0]);
+  return new TextDecoder().decode(data.slice(1));
+}
+
+async function getMac(deviceIndex) {
+  const data = deviceIndex === 0
+    ? await transact(CMD.GET_MAC_RX)
+    : (await transact(CMD.GET_MAC_TX, [deviceIndex - 1])).slice(1);
+  if (!data.some((b) => b !== 0)) return null;
+  return Array.from(data, (b) => b.toString(16).padStart(2, "0")).join(":");
+}
+
+async function getHeart() {
+  const d = await transact(CMD.GET_HEART);
+  if (d.length < 17) throw new Error("Short status response");
+  return {
+    tx: [
+      { online: d[0] === 1, battery: d[2], muted: d[4] === 1 },
+      { online: d[1] === 1, battery: d[3], muted: d[5] === 1 },
+    ],
+    noiseOn: d[6] === 1,
+    noiseLevel: d[7],
+    voiceLevel: d[8],
+    voiceMode: d[9],
+    shutdown: d[10],
+    lightOn: d[11] === 0,
+    eq: d[12],
+    reverbOn: d[13] === 1,
+    reverbLevel: d[14],
+    identifyOn: d[15] === 1,
+    signalMode: d[16],
+  };
+}
+
+const bothOnline = () => info && info.tx[0].online && info.tx[1].online;
+
+const SETTINGS = [
+  {
+    label: "Noise cancellation",
+    options: [["off", "Off"], ["0", "Low"], ["1", "Medium"], ["2", "High"]],
+    current: (s) => (s.noiseOn ? String(s.noiseLevel) : "off"),
+    apply: (v) => setCommand(CMD.SET_NOISE, v === "off" ? [0, info.noiseLevel] : [1, Number(v)]),
+  },
+  {
+    label: "Voice level",
+    options: [0, 1, 2, 3, 4, 5].map((n) => [String(n), String(n)]),
+    current: (s) => String(s.voiceLevel),
+    apply: (v) => setCommand(CMD.SET_VOICE_LEVEL, [Number(v)]),
+  },
+  {
+    label: "Output",
+    hint: "Stereo puts Mic 1 on the left channel and Mic 2 on the right",
+    options: [["0", "Mono"], ["1", "Stereo"]],
+    current: (s) => String(s.voiceMode),
+    apply: (v) => setCommand(CMD.SET_VOICE_MODE, [Number(v)]),
+  },
+  {
+    label: "EQ",
+    options: [["3", "Balance"], ["1", "Low"], ["2", "Bright"]],
+    current: (s) => String(s.eq),
+    apply: (v) => setCommand(CMD.SET_EQ, [Number(v)]),
+  },
+  {
+    label: "Reverb",
+    options: [["off", "Off"], ["0", "Small"], ["1", "Medium"], ["2", "Large"]],
+    current: (s) => (s.reverbOn ? String(s.reverbLevel) : "off"),
+    apply: (v) => setCommand(CMD.SET_REVERB, v === "off" ? [0, info.reverbLevel] : [1, Number(v)]),
+  },
+  {
+    label: "Signal mode",
+    hint: "Performance is for crowded or interference-heavy places",
+    options: [["0", "Normal"], ["1", "Performance"]],
+    current: (s) => String(s.signalMode),
+    apply: (v) => setCommand(CMD.SET_SIGNAL, [Number(v)]),
+  },
+  {
+    label: "Mic recognition",
+    hint: "Mic 1 lights purple, Mic 2 yellow, matching the receiver. Needs both mics online",
+    options: [["0", "Off"], ["1", "On"]],
+    current: (s) => (s.identifyOn ? "1" : "0"),
+    enabled: () => bothOnline(),
+    apply: (v) => setCommand(CMD.SET_IDENTIFY, [Number(v)]),
+  },
+  {
+    label: "Indicator light",
+    options: [["1", "On"], ["0", "Off"]],
+    current: (s) => (s.lightOn ? "1" : "0"),
+    // Inverted on the wire: 0 turns the light on.
+    apply: (v) => setCommand(CMD.SET_LIGHT, [v === "1" ? 0 : 1]),
+  },
+  {
+    label: "Auto power-off",
+    options: [["0", "15 min"], ["1", "Never"]],
+    current: (s) => String(s.shutdown),
+    apply: (v) => setCommand(CMD.SET_SHUTDOWN, [Number(v)]),
+  },
+];
+
+function showMessage(text, isError = false) {
+  const el = $("message");
+  el.textContent = text;
+  el.classList.toggle("error", isError);
+}
+
+function buildSettings() {
+  const container = $("settings");
+  for (const setting of SETTINGS) {
+    const row = document.createElement("div");
+    row.className = "setting";
+
+    const label = document.createElement("div");
+    label.className = "setting-label";
+    label.textContent = setting.label;
+    if (setting.hint) {
+      const hint = document.createElement("small");
+      hint.textContent = setting.hint;
+      label.append(hint);
+    }
+
+    const group = document.createElement("div");
+    group.className = "segmented";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", setting.label);
+    setting.buttons = setting.options.map(([value, text]) => {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.dataset.value = value;
+      button.setAttribute("aria-pressed", "false");
+      button.disabled = true;
+      button.addEventListener("click", () => changeSetting(setting, value));
+      group.append(button);
+      return button;
+    });
+
+    row.append(label, group);
+    container.append(row);
+  }
+}
+
+async function changeSetting(setting, value) {
+  if (!device || !info) return;
+  try {
+    await setting.apply(value);
+    showMessage(`${setting.label} updated`);
+    await refresh();
+  } catch (err) {
+    showMessage(err.message, true);
+  }
+}
+
+async function toggleMute(index) {
+  try {
+    await setCommand(CMD.SET_TX_MUTE, [index, info.tx[index].muted ? 0 : 1]);
+    await refresh();
+  } catch (err) {
+    showMessage(err.message, true);
+  }
+}
+
+function render() {
+  const connected = Boolean(device && info);
+  for (const setting of SETTINGS) {
+    const current = connected ? setting.current(info) : null;
+    const enabled = connected && (!setting.enabled || setting.enabled());
+    for (const button of setting.buttons) {
+      button.setAttribute("aria-pressed", String(button.dataset.value === current));
+      button.disabled = !enabled;
+    }
+  }
+
+  const list = $("tx-list");
+  list.replaceChildren();
+  if (!connected) return;
+  info.tx.forEach((tx, index) => {
+    const row = document.createElement("div");
+    row.className = "tx";
+
+    const name = document.createElement("div");
+    name.className = "tx-name";
+    name.textContent = `Mic ${index + 1}`;
+
+    const detail = document.createElement("div");
+    const text = document.createElement("div");
+    text.className = "tx-detail";
+    if (tx.online) {
+      const extra = txDetails[index];
+      const parts = [`${tx.battery}% battery`];
+      if (tx.muted) parts.push("muted");
+      if (extra) parts.push(`firmware ${extra.version}`, `MAC ${extra.mac}`);
+      text.textContent = parts.join(" · ");
+      const bar = document.createElement("div");
+      bar.className = "battery";
+      const fill = document.createElement("div");
+      fill.style.width = `${Math.min(tx.battery, 100)}%`;
+      bar.append(fill);
+      detail.append(text, bar);
+    } else {
+      text.textContent = "Offline";
+      detail.append(text);
+    }
+
+    const mute = document.createElement("button");
+    mute.className = "mute-button";
+    mute.textContent = tx.muted ? "Unmute" : "Mute";
+    mute.disabled = !tx.online;
+    mute.addEventListener("click", () => toggleMute(index));
+
+    row.append(name, detail, mute);
+    list.append(row);
+  });
+}
+
+async function refresh() {
+  info = await getHeart();
+  for (const index of [0, 1]) {
+    if (!info.tx[index].online) {
+      txDetails[index] = null;
+    } else if (!txDetails[index]) {
+      txDetails[index] = { version: await getVersion(index + 1), mac: await getMac(index + 1) };
+    }
+  }
+  render();
+}
+
+function disconnect(message) {
+  clearInterval(pollTimer);
+  pollTimer = null;
+  device = null;
+  info = null;
+  txDetails.fill(null);
+  queue = Promise.resolve();
+  $("rx-info").textContent = "Not connected";
+  $("connect").disabled = false;
+  render();
+  if (message) showMessage(message, true);
+}
+
+function pickDevice(devices) {
+  // Windows exposes each HID top-level collection as its own device; we want the one with report 5.
+  return devices.find((d) => d.collections.some((c) => (c.featureReports || []).some((r) => r.reportId === REPORT_ID)));
+}
+
+async function connect(candidate) {
+  try {
+    device = candidate;
+    if (!device.opened) await device.open();
+    const [version, serial, mac] = [await getVersion(0), await getSerial(), await getMac(0)];
+    $("rx-info").textContent = `firmware ${version} · serial ${serial} · MAC ${mac}`;
+    await refresh();
+    $("connect").disabled = true;
+    showMessage("Connected");
+    pollTimer = setInterval(() => refresh().catch((err) => disconnect(err.message)), POLL_MS);
+  } catch (err) {
+    disconnect(`Couldn't talk to the receiver: ${err.message}`);
+  }
+}
+
+async function requestAndConnect() {
+  try {
+    const devices = await navigator.hid.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
+    const candidate = pickDevice(devices);
+    if (!candidate) {
+      if (devices.length) showMessage("That device doesn't expose the settings channel", true);
+      return;
+    }
+    await connect(candidate);
+  } catch (err) {
+    showMessage(err.message, true);
+  }
+}
+
+buildSettings();
+render();
+
+if (!("hid" in navigator)) {
+  $("unsupported").hidden = false;
+  $("connect").disabled = true;
+} else {
+  $("connect").addEventListener("click", requestAndConnect);
+  navigator.hid.addEventListener("disconnect", (event) => {
+    if (device && event.device === device) disconnect("Receiver unplugged");
+  });
+  // Reconnect automatically to a receiver this page was already given access to.
+  navigator.hid.getDevices().then((devices) => {
+    const candidate = pickDevice(devices.filter((d) => d.vendorId === VID && d.productId === PID));
+    if (candidate) connect(candidate);
+  });
+}
+</script>
+</body>
+</html>

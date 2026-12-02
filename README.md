@@ -52,16 +52,28 @@ shutdown   15m
 | `lark status` | Shows transmitters, battery, firmware and current settings |
 | `lark noise <value>` | `off`, `low`, `medium`, `high` |
 | `lark voice <value>` | `0` to `5` |
-| `lark mode <value>` | `mono` mixes both transmitters into both channels; `stereo` puts each transmitter on its own channel |
+| `lark mode <value>` | `mono` mixes both transmitters into both channels; `stereo` puts TX1 on the left channel and TX2 on the right |
 | `lark eq <value>` | `balance`, `low`, `bright` |
 | `lark reverb <value>` | `off`, `small`, `medium`, `large` |
 | `lark light <value>` | `on`, `off` |
-| `lark identify <value>` | `on`, `off`: each transmitter's light changes color to match an LED on the receiver, so you can tell which mic is which. The app calls this "Mic Recognition". Both transmitters must be online, or the receiver rejects it |
-| `lark signal <value>` | `normal` for everyday use, `performance` for crowded or interference-heavy environments |
+| `lark identify <value>` | `on`, `off`: each transmitter's light changes color to match an LED on the receiver (TX1 purple, TX2 yellow), so you can tell which mic is which. The app calls this "Mic Recognition". Both transmitters must be online, or the receiver rejects it |
+| `lark signal <value>` | `normal` for everyday use, `performance` for crowded or interference-heavy environments. The official app hides this setting in some countries, based on your IP address |
 | `lark shutdown <value>` | `15m`, `never` |
 | `lark mute <tx> <value>` | `tx` is `1` or `2`; `value` is `on` or `off` |
 
 Settings are applied immediately and kept by the receiver and transmitters.
+
+## Web UI
+
+`web/index.html` is a single page with the same controls, plus live battery and connection status. It talks to the receiver through WebHID, so it needs nothing installed, but it only works in Chrome or Edge (Firefox and Safari don't support WebHID).
+
+Open `web/index.html` in Chrome, click **Connect** and pick "Wireless Microphone". If Connect does nothing, serve the page from localhost instead:
+
+```sh
+python3 -m http.server -d web 8000
+```
+
+Then open <http://localhost:8000>. On Linux, install the udev rule above first.
 
 ## Compatibility
 
@@ -72,7 +84,7 @@ What's been verified on hardware:
 | Command | Verified |
 |---|---|
 | `noise`, `light`, `mute`, `identify` | Device lights showed the change |
-| `mode` | Listened: stereo puts each transmitter on its own channel |
+| `mode` | Listened: stereo puts TX2 (yellow) on the right channel, so TX1 is on the left |
 | `eq` | Receiver acknowledged and read back the change |
 | `voice`, `reverb` | Not yet tested: the change is only audible, and nobody has listened for it |
 | `shutdown` | Not yet tested: confirming it means waiting 15 minutes for the transmitters to power off |

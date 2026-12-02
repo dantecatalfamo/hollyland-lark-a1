@@ -61,8 +61,9 @@ NOISE_LEVELS = {"low": 0, "medium": 1, "high": 2}
 VOICE_MODES = {"mono": 0, "stereo": 1}
 SHUTDOWN_TIMES = {"15m": 0, "never": 1}
 REVERB_LEVELS = {"small": 0, "medium": 1, "large": 2}
-# The app labels 1 "Performance mode" and hides the whole setting in some countries, via a
-# Hollyland server setting ("ModeSwitch"). The receiver accepts it regardless of country.
+# The app labels 1 "Performance mode". It hides the whole setting when Hollyland's server says
+# so ("ModeSwitch"), keyed by a country looked up from the phone's public IP via ip-api.com.
+# The receiver has no idea of country, so the gating is app-side only.
 SIGNAL_MODES = {"normal": 0, "performance": 1}
 # The app shows 3 as "Equalization"; "balance" is its internal name.
 EQ_PRESETS = {"balance": 3, "low": 1, "bright": 2}
@@ -174,11 +175,12 @@ def cmd_status(lark: Lark, _args):
     reverb = name_of(REVERB_LEVELS, info["reverb_level"]) if info["reverb_on"] else "off"
     print(f"noise      {noise}")
     print(f"voice      {info['voice_level']} (0-{VOICE_LEVEL_MAX})")
-    print(f"mode       {name_of(VOICE_MODES, info['voice_mode'])}")
+    stereo = info["voice_mode"] == VOICE_MODES["stereo"]
+    print(f"mode       {name_of(VOICE_MODES, info['voice_mode'])}{' (tx1 left, tx2 right)' if stereo else ''}")
     print(f"eq         {name_of(EQ_PRESETS, info['eq'])}")
     print(f"reverb     {reverb}")
     print(f"light      {'on' if info['light_on'] else 'off'}")
-    print(f"identify   {'on' if info['identify_on'] else 'off'}")
+    print(f"identify   {'on (tx1 purple, tx2 yellow)' if info['identify_on'] else 'off'}")
     print(f"signal     {name_of(SIGNAL_MODES, info['signal_mode'])}")
     print(f"shutdown   {name_of(SHUTDOWN_TIMES, info['shutdown'])}")
 
@@ -254,7 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("value", type=voice_level, metavar=f"0-{VOICE_LEVEL_MAX}")
     p.set_defaults(func=cmd_voice)
 
-    p = sub.add_parser("mode", help="mono or stereo output")
+    p = sub.add_parser("mode", help="mono, or stereo with tx1 on the left channel and tx2 on the right")
     p.add_argument("value", choices=list(VOICE_MODES))
     p.set_defaults(func=cmd_mode)
 
@@ -270,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("value", choices=["on", "off"])
     p.set_defaults(func=cmd_light)
 
-    p = sub.add_parser("identify", help="color-match each transmitter's light to the receiver (mic recognition); needs both transmitters online",
+    p = sub.add_parser("identify", help="color-match each transmitter's light to the receiver (tx1 purple, tx2 yellow); needs both transmitters online",
     )
     p.add_argument("value", choices=["on", "off"])
     p.set_defaults(func=cmd_identify)
