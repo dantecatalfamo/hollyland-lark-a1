@@ -77,7 +77,7 @@ Then open <http://localhost:8000>. On Linux, install the udev rule above first.
 
 ## Compatibility
 
-Tested with a Lark A1 USB-C receiver (USB ID `3547:0407`, firmware 1.0.3.5) on macOS. It should work on Windows and Linux, but they haven't been tested yet. The Lightning receiver can't be plugged into a computer, so it isn't supported.
+Tested with a Lark A1 USB-C receiver (USB ID `3547:0407`, firmware 1.0.3.5) on macOS. It should work on Windows and Linux, but they haven't been tested yet. The web page has been tested in Chrome on macOS. The Lightning receiver can't be plugged into a computer, so it isn't supported.
 
 What's been verified on hardware:
 
